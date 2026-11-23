@@ -2,7 +2,8 @@
 """Фід Meloni для Pricecreator (16.11.2026): site/meloni.xml = фід сайту Meloni (Horoshop, джерело Pricecreator 31549) + знижка з discounts.json.
 Навіщо: знижку на Розетці ставить лише стара ціна з XML (p328, p390), а фід Horoshop Meloni її не дає; ручний режим прайс-листа зупинив би
 оновлення з XML і для Лунниці (прайс-лист спільний). Тому товари Meloni в Pricecreator стоять на джерелі 34332 (цей файл), а все інше —
-назви, категорії, наявність — береться з фіду сайту без змін. Поза періодом знижки файл = фід сайту без price_old.
+назви, категорії, наявність — береться з фіду сайту без змін. Ціна = звичайна ціна сайту (price_old сайту, якщо там акція): знижки сайту
+на Розетку не йдуть. Поза періодом знижки файл = фід сайту зі звичайною ціною, без price_old.
 Адреса фіду сайту з ключем — у змінній MELONI_FEED (репо публічне). OUT_DIR — як у build_feed.py."""
 import os, re, sys
 from xml.dom import minidom
@@ -25,6 +26,11 @@ def main():
         o = m.group(0)
         key = re.search(r'<offer id="([^"]+)"', o).group(1).strip()
         price = float(re.search(r'<price>([^<]*)</price>', o).group(1))
+        # знижку сайту на Розетку не передаємо: якщо на сайті акція (23.11 −50 %), звичайна ціна стоїть у price_old
+        old = re.search(r'<price_old>([^<]*)</price_old>', o)
+        if old and float(old.group(1)) > price:
+            price = float(old.group(1))
+            o = re.sub(r'<price>[^<]*</price>', '<price>%g</price>' % price, o, count=1)
         o = re.sub(r'\s*<price_old>[^<]*</price_old>', '', o)
         dc = discount(key, price, now)
         if dc == 'skip':
