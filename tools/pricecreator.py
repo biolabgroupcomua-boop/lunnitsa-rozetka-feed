@@ -102,7 +102,8 @@ def do_import(pg, images=False):
         lab = pg.evaluate("id => { const e = document.getElementById(id); const l = document.querySelector('label[for=\"' + id + '\"]') || e.closest('label') || e.parentElement; return l ? l.innerText.trim() : '' }", 'clearimages%s' % sid)
         print('галочка:', lab)
         assert 'ображен' in lab, 'це не галочка оновлення зображень'
-        pg.check('#clearimages%s' % sid)
+        pg.click('label[for="clearimages%s"]' % sid)   # сама галочка прихована стилем, клацаємо підпис
+        assert pg.is_checked('#clearimages%s' % sid)
     pg.click('#startImport%s' % sid)
     for _ in range(60):
         pg.wait_for_timeout(3000)
