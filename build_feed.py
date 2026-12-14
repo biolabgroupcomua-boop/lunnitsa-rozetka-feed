@@ -2,7 +2,7 @@
 """Фід Розетки для Lunnitsa з білими фото. Запускає GitHub Actions щогодини (.github/workflows/feed.yml).
 1. Бере фід Розетки, який Horoshop генерує щоночі: категорії, назви, описи.
 2. З API Horoshop бере актуальні кількість, наявність, звичайну ціну, назви й описи UA/RU і характеристики (<param>). Знижки сайту на Розетку не
-   передаємо (Olena 19.10: «Розетка дає свої знижки»): price = ціна сайту без знижок, price_old прибираємо. Виняток — затверджені
+   передаємо (З 14.12.2026 ЗАМІНЕНО: Olena — ціни і знижки у фіді такі самі, як на сайті, див. site_discount. Було, Olena 19.10: «Розетка дає свої знижки»): price = ціна сайту без знижок, price_old прибираємо. Виняток — затверджені
    Olena знижки для Розетки з discounts.json: у їхній період price_old = ціна сайту, price = ціна зі знижкою.
 3. Ставить фото з site/img (photos.json; набори — photos_sets.json, білий фон зроблено в KIE з фото сайту): перше на білому.
    Товари без білих фото лишаються з фото сайту.
@@ -44,6 +44,41 @@ def discount(key, price, now):
             # ціна зі знижкою — ціла гривня, 0,5 вгору (Olena 11.11: «копійки округляємо»)
             return price, int(price * (100 - pr['percent']) / 100 + 0.5)
     return None
+
+
+def site_discount(p):
+    """(стара ціна, ціна зі знижкою) як на сайті (Olena 14.12.2026: «у фіді такі самі ціни і знижки, як у нас на сайті»).
+    На сайті знижка буває двох видів: відсоток у полі discount (ціна = price мінус відсоток, ціла гривня) або пара price / price_old."""
+    price, old, pct = float(p.get('price') or 0), float(p.get('price_old') or 0), float(p.get('discount') or 0)
+    if old > price:   # знижка вже в парі цін (L341: 820 і 1365, відсоток 40 у картці — той самий, вдруге не рахуємо)
+        return old, price
+    if 0 < pct < 100:
+        return price, int(price * (100 - pct) / 100 + 0.5)
+    return None
+
+
+def api_offers(xml, stock, st):
+    """Товари, які показані на сайті й мають категорію Розетки (categories.json), але яких Horoshop не віддає у свій файл
+    для Розетки (розділи «Набори косметики», «Здоров'я», «Аксесуари»), додаємо з API. Решту полів доповнює offer() нижче.
+    Показані на сайті товари без категорії Розетки — у status.json → site_not_in_feed."""
+    have = {a.strip() for a in re.findall(r'<offer id="([^"]+)"', xml)}
+    add, st['from_api'], st['site_not_in_feed'] = [], [], []
+    for key, p in sorted(stock.items()):
+        if key in have or not p.get('display_in_showcase'):
+            continue
+        if key not in CATS or not p.get('link') or not p.get('images'):
+            st['site_not_in_feed'].append(key)
+            continue
+        pics = ''.join('\n\t\t\t\t<picture>%s</picture>' % esc(u) for u in p['images'][:10])
+        add.append('\t\t\t<offer id="%s" available="true">\n\t\t\t\t<url>%s</url>\n\t\t\t\t<price>%g</price>\n\t\t\t\t<currencyId>UAH</currencyId>'
+                   '\n\t\t\t\t<categoryId>0</categoryId>%s\n\t\t\t\t<stock_quantity>0</stock_quantity>\n\t\t\t</offer>\n'
+                   % (key, esc(p['link']), float(p.get('price') or 0), pics))
+        st['from_api'].append(key)
+    if add:
+        i = xml.rindex('</offers>')
+        i = xml.rfind('\n', 0, i) + 1
+        xml = xml[:i] + ''.join(add) + xml[i:]
+    return xml
 
 
 def get_feed():
@@ -153,6 +188,8 @@ def main():
     st = {'white_photos': 0, 'site_photos': [], 'stock_updated': 0, 'not_in_api': [], 'discounts': 0, 'discount_skipped': []}
     now_k = kyiv_now().strftime('%Y-%m-%d %H:%M')
 
+    xml = api_offers(xml, stock, st)
+
     def offer(m):
         o = m.group(0)
         art = re.search(r'<offer id="([^"]+)"', o).group(1)
@@ -172,6 +209,8 @@ def main():
                 if dc == 'skip':
                     st['discount_skipped'].append(key)
                     dc = None
+                if not dc:
+                    dc = site_discount(p)
                 o = re.sub(r'<price>[^<]*</price>', '<price>%s</price>' % ('%g' % (dc[1] if dc else price)), o, count=1)
                 if dc:
                     o = o.replace('</price>', '</price>\n\t\t\t\t<price_old>%g</price_old>' % dc[0], 1)
