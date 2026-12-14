@@ -114,7 +114,8 @@ def params(p, cat, title_ua):
 
 def categories(xml, st):
     """Категорії Розетки замість категорій Horoshop (categories.json): id = rz_id = ID кінцевої категорії на rozetka.com.ua.
-    Товар без запису в categories.json лишається в категорії Horoshop (status.json → no_category)."""
+    Товар без запису в categories.json у фід НЕ йде (status.json → no_category): без категорії Розетки в нього немає
+    характеристик, перевірка p210 валила весь фід, і ціни та залишки решти товарів переставали оновлюватися (14.12.2026, L063)."""
     cats = json.load(open(os.path.join(ROOT, 'categories.json'), encoding='utf-8'))['categories']
     where = {art: c['id'] for c in cats for art in c['items']}
     st['no_category'] = []
@@ -127,6 +128,7 @@ def categories(xml, st):
             o = re.sub(r'<categoryId>[^<]*</categoryId>', '<categoryId>%s</categoryId>' % where[art], o, count=1)
         else:
             st['no_category'].append(art)
+            return ''
         used.add(re.search(r'<categoryId>([^<]+)</categoryId>', o).group(1).strip())
         return o
 
@@ -161,9 +163,12 @@ def main():
             avail = 'true' if pres == 1 and q > 0 else 'false'
             o = re.sub(r'available="\w+"', 'available="%s"' % avail, o, count=1)
             o = re.sub(r'<stock_quantity>[^<]*</stock_quantity>', '<stock_quantity>%d</stock_quantity>' % max(0, min(q, MAX_QTY)), o, count=1)
-            o = re.sub(r'\s*<price_old>[^<]*</price_old>', '', o)
+            o = re.sub(r'\s*<price_(?:old|promo)>[^<]*</price_(?:old|promo)>', '', o)
             if price > 0:
-                dc = discount(key, price, now_k)
+                # товар зі знижкою на сайті (API: price = зі знижкою, price_old = звичайна): затверджену знижку Розетки
+                # звіряємо зі звичайною ціною, як у build_meloni.py (14.12.2026, EPSOM L332: сайт 350, стара 500)
+                base = max(price, float(p.get('price_old') or 0))
+                dc = discount(key, base, now_k)
                 if dc == 'skip':
                     st['discount_skipped'].append(key)
                     dc = None
@@ -204,6 +209,7 @@ def main():
     if n == 0:
         raise SystemExit('у фіді Horoshop немає товарів')
     xml = categories(xml, st)
+    n -= len(st['no_category'])   # товари без категорії Розетки у фід не йдуть
     # p185: date = час генерації або зміни файлу; Horoshop ставить час нічного фіду, а ми оновлюємо щогодини
     st['horoshop_feed_date'] = (re.search(r'yml_catalog date="([^"]+)"', xml) or [None, ''])[1]
     now = kyiv_now()
