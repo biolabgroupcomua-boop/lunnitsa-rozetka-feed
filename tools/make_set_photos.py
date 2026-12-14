@@ -58,7 +58,7 @@ def one(a, url):
     r = subprocess.run([VV, 'run', 'nano-banana-pro', '--prompt', PROMPT, '--set', 'image_input=["%s"]' % src.replace('\\', '/'),
                         '--set', 'aspect_ratio=1:1', '--set', 'resolution=2K', '--set', 'output_format=jpg',
                         '--wait', '--timeout', '600', '--download', out, '--json'], capture_output=True, text=True, encoding='utf-8')
-    got = glob.glob(os.path.join(out, '*.jpg'))
+    got = glob.glob(os.path.join(out, '*.jpg')) + glob.glob(os.path.join(out, '*.jpeg'))  # 14.12.2026: KIE почав віддавати .jpeg
     if not got:
         return a, 'помилка KIE: ' + (r.stdout + r.stderr)[-300:]
     if similar(got[0], src) < 0.85:

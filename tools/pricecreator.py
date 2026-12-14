@@ -6,6 +6,7 @@
 
   python tools/pricecreator.py check               # лише читає: помилки, у XML, автооновлення, останнє звернення Розетки
   python tools/pricecreator.py import              # імпорт нашого фіду (без «вимкнути відсутні» й інших галочок)
+  python tools/pricecreator.py import --images     # те саме + «оновити зображення» (після заміни фото у фіді)
   python tools/pricecreator.py setup [id ...]      # у категоріях Лунниці: увімкнути поля Розетки з фіду, «Оновити зв'язки»
   python tools/pricecreator.py compare [id ...]    # «Порівняння» параметрів у категоріях Лунниці
   python tools/pricecreator.py xml [--go]          # перенести товари Лунниці в XML (без --go лише показує, що перенесе)
@@ -93,10 +94,15 @@ def check(pg):
     print('останнє звернення Розетки до XML:', rows[0] if rows else '?')
 
 
-def do_import(pg):
+def do_import(pg, images=False):
     sid = source_id(pg)
     for cb in ('dectivateold', 'clearparent', 'clearimages'):
         assert not pg.is_checked('#%s%s' % (cb, sid))
+    if images:  # «оновити зображення»: інакше Pricecreator лишає фото першого імпорту (14.12.2026: білі фото L341–L343)
+        lab = pg.evaluate("id => { const e = document.getElementById(id); const l = document.querySelector('label[for=\"' + id + '\"]') || e.closest('label') || e.parentElement; return l ? l.innerText.trim() : '' }", 'clearimages%s' % sid)
+        print('галочка:', lab)
+        assert 'ображен' in lab, 'це не галочка оновлення зображень'
+        pg.check('#clearimages%s' % sid)
     pg.click('#startImport%s' % sid)
     for _ in range(60):
         pg.wait_for_timeout(3000)
@@ -177,7 +183,7 @@ if __name__ == '__main__':
             if cmd == 'check':
                 check(pg)
             elif cmd == 'import':
-                do_import(pg)
+                do_import(pg, '--images' in sys.argv)
             elif cmd == 'setup':
                 setup(pg, args or LUN_CATS)
             elif cmd == 'compare':
